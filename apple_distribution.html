@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shape of a Distribution — Apple Explorer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    background: #F4F6FA;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  .card {
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 4px 32px rgba(28,53,97,0.10);
+    padding: 28px 32px 24px;
+    max-width: 900px;
+    width: 100%;
+  }
+
+  h1 {
+    font-size: 28px;
+    color: #1C3561;
+    font-weight: bold;
+    letter-spacing: -0.5px;
+    margin-bottom: 4px;
+  }
+
+  .subtitle {
+    font-size: 15px;
+    color: #1C7C9C;
+    font-style: italic;
+    margin-bottom: 18px;
+  }
+
+  /* Presets */
+  .presets {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    align-items: center;
+  }
+
+  .preset-btn {
+    padding: 7px 18px;
+    border-radius: 6px;
+    border: 2px solid;
+    cursor: pointer;
+    font-family: Georgia, serif;
+    font-size: 14px;
+    font-weight: bold;
+    background: transparent;
+    transition: background 0.15s, color 0.15s;
+  }
+  .preset-btn.active { color: #fff !important; }
+  .preset-btn:hover { opacity: 0.85; }
+
+  .reset-btn {
+    margin-left: auto;
+    padding: 7px 14px;
+    border-radius: 6px;
+    border: 2px solid #DDE2EA;
+    cursor: pointer;
+    background: transparent;
+    color: #8A9BB0;
+    font-family: Georgia, serif;
+    font-size: 13px;
+  }
+  .reset-btn:hover { background: #F4F6FA; }
+
+  /* Stats row */
+  .stats-row {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+
+  .stat-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: bold;
+  }
+
+  .stat-line-swatch {
+    width: 30px;
+    height: 3px;
+    border-radius: 2px;
+  }
+
+  .stat-note {
+    font-size: 14px;
+    color: #8A9BB0;
+    font-style: italic;
+  }
+
+  /* SVG plot */
+  .plot-wrap {
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #E8ECF2;
+    background: #FAFBFD;
+    margin-bottom: 12px;
+    touch-action: none;
+    user-select: none;
+  }
+
+  svg { display: block; width: 100%; cursor: default; }
+  svg.dragging { cursor: grabbing; }
+
+  .apple { cursor: grab; font-size: 34px; }
+  .apple.dragging-this { cursor: grabbing; }
+
+  /* Description box */
+  .desc-box {
+    padding: 11px 16px;
+    border-radius: 6px;
+    background: #F0F2F5;
+    border-left: 4px solid #1C7C9C;
+    font-size: 14px;
+    color: #3D4451;
+    font-style: italic;
+    line-height: 1.5;
+  }
+  .desc-box strong { color: #1C3561; font-style: normal; }
+
+  /* Instruction row */
+  .instruction {
+    text-align: center;
+    font-size: 13px;
+    color: #8A9BB0;
+    font-style: italic;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>🍎 Shape of a Distribution</h1>
+  <p class="subtitle">Drag any apple left or right — watch how the mean and median respond differently.</p>
+
+  <div class="presets" id="presets"></div>
+
+  <div class="stats-row" id="stats-row">
+    <div class="stat-pill">
+      <div class="stat-line-swatch" style="background:#B03030;"></div>
+      <span style="color:#B03030;">Mean: <span id="mean-val">—</span></span>
+    </div>
+    <div class="stat-pill">
+      <div class="stat-line-swatch" style="background:#4A7C59;"></div>
+      <span style="color:#4A7C59;">Median: <span id="median-val">—</span></span>
+    </div>
+    <span class="stat-note" id="stat-note"></span>
+  </div>
+
+  <div class="plot-wrap">
+    <svg id="plot" viewBox="0 0 820 360" style="touch-action:none;"></svg>
+  </div>
+
+  <div class="desc-box" id="desc-box"></div>
+  <p class="instruction" id="instruction">← drag any apple left or right →</p>
+</div>
+
+<script>
+// ── Constants ────────────────────────────────────────────────────────────────
+const W = 820, H = 360;
+const PAD_L = 44, PAD_R = 24, PAD_T = 52;
+const AXIS_Y = H - 68;
+const APPLE_SIZE = 34;
+const SLOT_H = APPLE_SIZE * 0.95;
+const BIN = 4;
+
+const NAVY = "#1C3561", TEAL = "#1C7C9C", GOLD = "#C9A83C";
+const GREEN = "#4A7C59", DKNAVY = "#14213D";
+const RED = "#B03030", DGRAY = "#3D4451", MGRAY = "#8A9BB0";
+const LGRAY = "#E8ECF2";
+
+const PRESETS = {
+  "Symmetric":    { color: TEAL,   dots: [54,58,62,65,68,70,72,74,75,76,78,80,82,85,88,92,96], desc: "Bell-shaped. Mean ≈ Median. The distribution is balanced — either statistic works as a label for a chart." },
+  "Skewed Right": { color: GOLD,   dots: [50,51,53,54,55,57,58,60,62,65,70,78,88,96,99],        desc: "Long tail pulls right. Mean > Median. A few high values drag the mean up — use the median for a more honest center." },
+  "Skewed Left":  { color: GREEN,  dots: [51,54,62,72,80,84,86,88,90,91,92,94,95,97,99],        desc: "Long tail pulls left. Mean < Median. A few low values drag the mean down — the median better represents where most values are." },
+  "Bimodal":      { color: DKNAVY, dots: [50,52,54,56,58,60,62,80,82,84,86,88,90,92,94],        desc: "Two separate clusters. The mean floats in the gap between them — describing a value where almost nobody actually is. Two groups?" },
+};
+
+// ── State ────────────────────────────────────────────────────────────────────
+let values = [...PRESETS["Symmetric"].dots];
+let activePreset = "Symmetric";
+let draggingIdx = null;
+let justDropped = null;
+
+// ── Math helpers ─────────────────────────────────────────────────────────────
+function valToX(v) { return PAD_L + (v / 100) * (W - PAD_L - PAD_R); }
+function xToVal(px) { return Math.max(0, Math.min(100, Math.round((px - PAD_L) / (W - PAD_L - PAD_R) * 100))); }
+
+function calcStats(vals) {
+  const n = vals.length;
+  const mean = vals.reduce((a,b)=>a+b,0) / n;
+  const sorted = [...vals].sort((a,b)=>a-b);
+  const m = Math.floor(n/2);
+  const median = n%2===0 ? (sorted[m-1]+sorted[m])/2 : sorted[m];
+  return { mean: Math.round(mean*10)/10, median: Math.round(median*10)/10 };
+}
+
+function getStackedPositions(vals) {
+  const bins = {};
+  return vals.map((v, i) => {
+    const bin = Math.round(v / BIN) * BIN;
+    const level = bins[bin] ?? 0;
+    bins[bin] = level + 1;
+    return { x: valToX(v), y: AXIS_Y - SLOT_H * level - SLOT_H / 2, i };
+  });
+}
+
+// ── SVG helpers ──────────────────────────────────────────────────────────────
+const svgNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(svgNS, tag);
+  for (const [k,v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ── Render ───────────────────────────────────────────────────────────────────
+const svg = document.getElementById("plot");
+
+function render() {
+  svg.innerHTML = "";
+
+  const { mean, median } = calcStats(values);
+  const meanX = valToX(mean);
+  const medX  = valToX(median);
+  const gap = Math.abs(meanX - medX);
+  const THRESH = 62;
+
+  // Grid lines
+  for (const v of [0,25,50,75,100]) {
+    el("line", {x1:valToX(v),y1:PAD_T,x2:valToX(v),y2:AXIS_Y, stroke:LGRAY,"stroke-width":1}, svg);
+  }
+
+  // Median line
+  drawStatLine(svg, medX, GREEN, "median", median, gap<THRESH ? (medX<meanX?-1:1) : 0);
+
+  // Mean line
+  drawStatLine(svg, meanX, RED, "mean", mean, gap<THRESH ? (meanX<medX?-1:1) : 0);
+
+  // Apples
+  const positions = getStackedPositions(values);
+  for (const pos of positions) {
+    const isDragging = draggingIdx === pos.i;
+    const wasDropped = justDropped === pos.i;
+    const size = isDragging ? APPLE_SIZE*1.3 : wasDropped ? APPLE_SIZE*1.15 : APPLE_SIZE;
+    const t = el("text", {
+      x: pos.x,
+      y: pos.y + size * 0.35,
+      "text-anchor": "middle",
+      "font-size": size,
+      "dominant-baseline": "auto",
+      style: `cursor:${isDragging?"grabbing":"grab"};user-select:none;-webkit-user-select:none;transition:font-size 0.12s;filter:${isDragging?"drop-shadow(0 5px 10px rgba(0,0,0,0.3))":"none"}`,
+    }, svg);
+    t.textContent = "🍎";
+    t.dataset.idx = pos.i;
+  }
+
+  // Axis
+  el("line", {x1:PAD_L,y1:AXIS_Y,x2:W-PAD_R,y2:AXIS_Y,stroke:DGRAY,"stroke-width":2}, svg);
+  for (const v of [0,10,20,30,40,50,60,70,80,90,100]) {
+    const tx = valToX(v);
+    const isMaj = v%25===0;
+    el("line", {x1:tx,y1:AXIS_Y,x2:tx,y2:AXIS_Y+(isMaj?10:5),stroke:DGRAY,"stroke-width":isMaj?2:1}, svg);
+    if (isMaj) {
+      const lbl = el("text",{x:tx,y:AXIS_Y+24,"text-anchor":"middle","font-size":13,fill:DGRAY,"font-family":"Georgia,serif"},svg);
+      lbl.textContent = v;
+    }
+  }
+
+  // Hint text at bottom
+  const hint = el("text",{x:W/2,y:H-14,"text-anchor":"middle","font-size":12,fill:MGRAY,"font-family":"Georgia,serif","font-style":"italic"},svg);
+  hint.textContent = draggingIdx!==null ? `value: ${values[draggingIdx]}` : "← drag any apple left or right →";
+
+  // Update stats panel
+  document.getElementById("mean-val").textContent = mean;
+  document.getElementById("median-val").textContent = median;
+  const diff = Math.abs(mean-median);
+  const noteEl = document.getElementById("stat-note");
+  if (diff > 3) {
+    noteEl.style.color = mean>median ? GOLD : TEAL;
+    noteEl.textContent = mean>median
+      ? `↑ Mean is ${(mean-median).toFixed(1)} pts above median — skewed right`
+      : `↓ Mean is ${(median-mean).toFixed(1)} pts below median — skewed left`;
+  } else {
+    noteEl.style.color = TEAL;
+    noteEl.textContent = "✓ Mean ≈ Median — roughly symmetric";
+  }
+}
+
+function drawStatLine(svg, x, color, label, value, offset) {
+  const LW=70, LH=22, THRESH=62;
+  const lx = x + offset*(LW*0.58);
+  el("line",{x1:x,y1:PAD_T,x2:x,y2:AXIS_Y,stroke:color,"stroke-width":2.5,"stroke-dasharray":"7,4"},svg);
+  el("rect",{x:lx-LW/2,y:PAD_T-LH-3,width:LW,height:LH,rx:4,fill:color},svg);
+  const t = el("text",{x:lx,y:PAD_T-9,"text-anchor":"middle","font-size":12,fill:"white","font-family":"Georgia,serif"},svg);
+  t.textContent = `${label} ${value}`;
+}
+
+// ── Pointer events ────────────────────────────────────────────────────────────
+function getSVGX(clientX) {
+  const rect = svg.getBoundingClientRect();
+  return (clientX - rect.left) * (W / rect.width);
+}
+
+svg.addEventListener("mousedown", e => {
+  const t = e.target.closest("[data-idx]");
+  if (!t) return;
+  e.preventDefault();
+  draggingIdx = parseInt(t.dataset.idx);
+  svg.classList.add("dragging");
+  render();
+});
+
+svg.addEventListener("touchstart", e => {
+  const t = e.target.closest("[data-idx]");
+  if (!t) return;
+  e.preventDefault();
+  draggingIdx = parseInt(t.dataset.idx);
+  render();
+}, { passive: false });
+
+window.addEventListener("mousemove", e => {
+  if (draggingIdx === null) return;
+  values[draggingIdx] = xToVal(getSVGX(e.clientX));
+  render();
+});
+
+window.addEventListener("touchmove", e => {
+  if (draggingIdx === null) return;
+  e.preventDefault();
+  values[draggingIdx] = xToVal(getSVGX(e.touches[0].clientX));
+  render();
+}, { passive: false });
+
+function handleUp() {
+  if (draggingIdx !== null) {
+    justDropped = draggingIdx;
+    setTimeout(() => { justDropped = null; render(); }, 500);
+  }
+  draggingIdx = null;
+  svg.classList.remove("dragging");
+  render();
+}
+window.addEventListener("mouseup", handleUp);
+window.addEventListener("touchend", handleUp);
+
+// ── Preset buttons ────────────────────────────────────────────────────────────
+const presetsEl = document.getElementById("presets");
+
+for (const [name, preset] of Object.entries(PRESETS)) {
+  const btn = document.createElement("button");
+  btn.className = "preset-btn" + (name===activePreset ? " active" : "");
+  btn.style.borderColor = preset.color;
+  btn.style.color = name===activePreset ? "#fff" : preset.color;
+  btn.style.background = name===activePreset ? preset.color : "transparent";
+  btn.textContent = name;
+  btn.onclick = () => loadPreset(name);
+  presetsEl.appendChild(btn);
+}
+
+const resetBtn = document.createElement("button");
+resetBtn.className = "reset-btn";
+resetBtn.textContent = "↺ Reset";
+resetBtn.onclick = () => loadPreset(activePreset);
+presetsEl.appendChild(resetBtn);
+
+function loadPreset(name) {
+  values = [...PRESETS[name].dots];
+  activePreset = name;
+  draggingIdx = null;
+  document.getElementById("desc-box").innerHTML =
+    `<strong>${name}:</strong> ${PRESETS[name].desc}`;
+  document.querySelectorAll(".preset-btn").forEach((btn, i) => {
+    const pname = Object.keys(PRESETS)[i];
+    const c = PRESETS[pname].color;
+    const active = pname === name;
+    btn.classList.toggle("active", active);
+    btn.style.background = active ? c : "transparent";
+    btn.style.color = active ? "#fff" : c;
+    btn.style.borderColor = c;
+  });
+  render();
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+loadPreset("Symmetric");
+</script>
+</body>
+</html>
